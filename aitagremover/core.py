@@ -56,12 +56,35 @@ AI_MARKERS = [
 _COMPILED = [(re.compile(p), label) for p, label in AI_MARKERS]
 
 
-def find_markers(payload):
-    """Return a sorted list of AI marker labels found in a bytes payload."""
+# Markers are only looked for inside runs of readable text. Metadata (XMP,
+# C2PA/JUMBF labels and assertions, EXIF strings, QuickTime tags) is text, but
+# big binary payloads are not: matching the short patterns over megabytes of
+# raw bytes finds them by pure chance. Over 8 MB of random bytes `veo` alone
+# turns up most of the time, which flagged big, already-clean videos.
+_TEXT_RUN = re.compile(rb"[\x20-\x7e\t\r\n]{8,}")
+_UTF16_RUN = re.compile(rb"(?:[\x20-\x7e]\x00){8,}")
+# JUMBF superboxes start 'jumb' + size + 'jumd'; the type codes sit between
+# binary size fields, so they are matched by structure instead.
+_JUMBF_BOX = re.compile(rb"jumb.{4}jumd", re.S)
+_JUMBF_LABEL = "JUMBF manifest container"
+
+
+def _text_of(payload):
     low = payload.lower()
+    runs = _TEXT_RUN.findall(low)
+    runs += [r.replace(b"\x00", b"") for r in _UTF16_RUN.findall(low)]
+    return low, b"\n".join(runs)
+
+
+def find_markers(payload):
+    """Return the AI marker labels found in a bytes payload, in list order."""
+    low, text = _text_of(payload)
+    jumbf = bool(_JUMBF_BOX.search(low))
     found = []
     for rx, label in _COMPILED:
-        if rx.search(low) and label not in found:
+        if label in found:
+            continue
+        if rx.search(text) or (label == _JUMBF_LABEL and jumbf):
             found.append(label)
     return found
 
@@ -84,16 +107,19 @@ class Report(object):
         self.kind = kind
         self.metadata_blocks = []  # names of removable metadata blocks
         self.ai_markers = []  # labels
+        self.found_in = {}  # label -> name of the block it was first found in
         self.error = None
 
     @property
     def has_ai_tags(self):
         return bool(self.ai_markers)
 
-    def add_markers(self, labels):
+    def add_markers(self, labels, where=None):
         for lab in labels:
             if lab not in self.ai_markers:
                 self.ai_markers.append(lab)
+                if where:
+                    self.found_in[lab] = where
 
 
 class UnsupportedFormat(Exception):
@@ -439,7 +465,7 @@ def _scan_video(path, report):
                 )
                 if interesting:
                     report.metadata_blocks.append(name)
-                report.add_markers(markers)
+                report.add_markers(markers, name)
         else:
             # Matroska/WebM/AVI etc: tags live near start or end.
             size = os.path.getsize(path)
@@ -538,7 +564,7 @@ def scan(path):
             for b in _IMAGE_HANDLERS[kind][0](data):
                 if not b.keep:
                     report.metadata_blocks.append(b.name)
-                    report.add_markers(find_markers(b.scan))
+                    report.add_markers(find_markers(b.scan), b.name)
         elif kind == "video":
             _scan_video(path, report)
         elif kind == "heif":

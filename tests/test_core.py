@@ -142,6 +142,29 @@ class ImageTests(unittest.TestCase):
             core.clean(p, p)
 
 
+class MarkerTests(unittest.TestCase):
+    """Big binary payloads (video data, thumbnails) must not look like AI tags."""
+
+    def test_random_binary_is_not_tagged(self):
+        import random
+        rnd = random.Random(1234)
+        for _ in range(8):
+            blob = bytes(rnd.getrandbits(8) for _ in range(256 * 1024))
+            self.assertEqual(core.find_markers(blob * 4), [])
+
+    def test_short_patterns_need_text(self):
+        self.assertEqual(core.find_markers(b"\x01\x93 veo\x00\xff"), [])
+        self.assertIn("Google generative AI", core.find_markers(b"\x00\x01Made by Google Veo 3\x00"))
+
+    def test_markers_found_inside_binary(self):
+        noise = bytes(range(256)) * 64
+        found = core.find_markers(noise + JUMBF + noise + XMP + noise)
+        for label in ("JUMBF manifest container", "Content Authenticity Initiative",
+                      "IPTC: made with generative AI", "Adobe Firefly", "Higgsfield"):
+            self.assertIn(label, found)
+        self.assertIn("Higgsfield", core.find_markers("Higgsfield clip".encode("utf-16-le")))
+
+
 def _ffprobe():
     ff = core.find_ffmpeg()
     if not ff:
@@ -214,6 +237,20 @@ class VideoTests(unittest.TestCase):
 
     def test_mov(self):
         self._run(".mov")
+
+    def test_big_binary_box_does_not_fail_check(self):
+        # Large renders carry megabytes of binary data in boxes that get read
+        # during the scan; chance byte patterns must not read as AI tags.
+        src = self._make(".mov")
+        noise = os.urandom(8 * 1024 * 1024)
+        with open(src, "ab") as f:
+            f.write(struct.pack(">I", len(noise) + 8) + b"junk" + noise)
+        self.assertEqual(core.find_markers(noise), [])
+        before = core.scan(src)
+        self.assertIn("C2PA Content Credentials", before.ai_markers)
+        self.assertNotIn("Google generative AI", before.ai_markers)
+        after = core.clean(src, os.path.join(self.tmp, "cleaned", "big.mov"))
+        self.assertEqual(after.ai_markers, [])
 
     def test_webm(self):
         self._run(".webm")
