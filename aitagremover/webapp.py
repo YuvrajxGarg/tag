@@ -93,6 +93,7 @@ class Api(object):
             "kind": r.kind if r else None, "status": it["status"], "markers": r.ai_markers if r else [],
             "blocks": r.metadata_blocks if r else [], "error": it.get("error") or (r.error if r else None),
             "out": it.get("out"), "thumb": it.get("thumb"), "left": it.get("left", []),
+            "left_in": it.get("left_in", {}),
         }
 
     # ---- called from JS --------------------------------------------------
@@ -219,6 +220,7 @@ class Api(object):
                 after = core.clean(src, dst)
                 it["out"] = dst
                 it["left"] = after.ai_markers
+                it["left_in"] = after.found_in
                 it["status"] = "warning" if after.ai_markers else "done"
                 it["error"] = None
                 ok += 0 if after.ai_markers else 1

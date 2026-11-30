@@ -131,7 +131,7 @@
 
   function details(it) {
     const blocks = it.blocks.length ? it.blocks.map((b) => `<div><span class="k">${esc(b)}</span></div>`).join('') : '<div class="empty-row">None found</div>';
-    const markers = it.markers.length ? it.markers.map((m) => `<div><span class="k">${esc(m)}</span><span class="v">${['done', 'warning'].includes(it.status) && !(it.left || []).includes(m) ? 'Removed' : 'Found'}</span></div>`).join('') : '<div class="empty-row">None found</div>';
+    const markers = it.markers.length ? it.markers.map((m) => `<div><span class="k">${esc(m)}</span><span class="v">${['done', 'warning'].includes(it.status) && !(it.left || []).includes(m) ? 'Removed' : (it.left_in || {})[m] ? 'Still in ' + esc(it.left_in[m]) : 'Found'}</span></div>`).join('') : '<div class="empty-row">None found</div>';
     const root = $('#modal-root');
     root.innerHTML = `<div class="modal-back"><div class="modal">
       <div class="modal-head">${thumbHTML(it)}<div class="t"><h2>${esc(it.name)}</h2><div class="sub"><span class="path">${esc(it.folder)}</span></div></div>${statusPill(it)}</div>
